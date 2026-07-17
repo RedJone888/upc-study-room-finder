@@ -119,11 +119,17 @@ await cp(
       if (basename === ".DS_Store") return false;
       if (basename === "supabase-config.example.js") return false;
 
-      // 生产环境只发布页面实际使用的 WebP，保留原图仅用于本地素材归档。
+      const productionPngAssets = new Set([
+        "image/brand/favicon-64.png",
+        "image/brand/apple-touch-icon.png",
+      ]);
+
+      // 页面照片只发布 WebP；PNG 仅保留浏览器和主屏图标。
       if (
         relativePath.startsWith(`image${path.sep}`) &&
         path.extname(source) &&
-        path.extname(source).toLowerCase() !== ".webp"
+        path.extname(source).toLowerCase() !== ".webp" &&
+        !productionPngAssets.has(relativePath.split(path.sep).join("/"))
       ) {
         return false;
       }
