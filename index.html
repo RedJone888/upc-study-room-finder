@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>空闲自习室查询</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" />
+    <link rel="stylesheet" href="assets/css/main.css?v=20260717-5" />
+  </head>
+  <body data-page="home">
+    <div class="app">
+      <header class="topbar">
+        <div class="top-row">
+          <img class="school-logo" src="assets/image/brand/upc-logo.webp" alt="" width="40" height="40" />
+          <div class="brand">
+            <small>中国石油大学（华东）</small>
+            <strong>空闲自习室查询</strong>
+          </div>
+          <div class="time"><b data-time></b><span data-date></span></div>
+        </div>
+      </header>
+      <main>
+        <p class="eyebrow">Study Space</p>
+        <h1 class="page-title">现在，去哪里自习？</h1>
+        <p class="page-subtitle">实时查看各教学楼的空闲教室与座位情况</p>
+        <div class="section-title">
+          <h2>教学楼</h2>
+          <span>每分钟更新</span>
+        </div>
+        <div id="building-list" class="building-grid"></div>
+      </main>
+    </div>
+    <script type="module" src="assets/js/main.js?v=20260717-5"></script>
+  </body>
+</html>

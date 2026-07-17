@@ -1,0 +1,13 @@
+# 浏览器公共连接配置按部署环境填写，不提交实际项目值。
+assets/js/config/supabase-config.js
+
+# 本地环境变量与部署产物。
+.env
+.env.*
+!.env.example
+dist/
+node_modules/
+.vercel/
+
+# macOS 本地文件。
+.DS_Store

@@ -1,0 +1,13 @@
+{
+  "name": "upc-study-room-finder",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "中国石油大学（华东）空闲自习室查询移动端应用",
+  "scripts": {
+    "build": "node scripts/build.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

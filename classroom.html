@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <title>教室详情</title>
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap"
+    />
+    <link rel="stylesheet" href="assets/css/main.css?v=20260717-5" />
+  </head>
+  <body data-page="classroom">
+    <div class="app">
+      <header class="topbar">
+        <div class="top-row">
+          <button class="back" aria-label="返回">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M15 5 8 12l7 7" />
+            </svg>
+          </button>
+          <img class="school-logo" src="assets/image/brand/upc-logo.webp" alt="" width="36" height="36" />
+          <div class="brand">
+            <small>中国石油大学（华东） · 空闲自习室查询</small
+            ><strong id="classroom-crumb">教学楼 · 楼层</strong>
+          </div>
+          <div class="time"><b data-time></b><span data-date></span></div>
+        </div>
+      </header>
+      <main>
+        <p class="eyebrow">Classroom</p>
+        <h1 id="room-title" class="page-title">教室</h1>
+        <div id="classroom-scroll" class="classroom-scroll">
+          <p id="seat-estimate" class="estimate-note" hidden>
+            座位数据为实时估算，请以现场情况为准
+          </p>
+          <section id="status-hero" class="hero-status"></section>
+          <section id="schedule-panel" class="panel schedule">
+            <div class="panel-head">
+              <div>
+                <p class="eyebrow">Today</p>
+                <h2 class="schedule-title">今日日程</h2>
+              </div>
+              <span data-date class="schedule-date"></span>
+            </div>
+            <div id="timeline" class="timeline"></div>
+          </section>
+        </div>
+      </main>
+    </div>
+    <script type="module" src="assets/js/main.js?v=20260717-5"></script>
+  </body>
+</html>

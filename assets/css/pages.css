@@ -1,0 +1,87 @@
+/* 首页：教学楼图片卡片 */
+.building-card {
+  position: relative;
+  isolation: isolate;
+  min-height: 184px;
+  padding: 18px;
+  overflow: hidden;
+  border-radius: 22px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: #376a5a center/cover;
+  box-shadow: var(--shadow);
+  color: white;
+  text-decoration: none;
+  transition: transform 0.18s ease;
+}
+.building-card::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(110deg, rgba(6, 35, 28, 0.72), rgba(6, 35, 28, 0.31) 65%, rgba(6, 35, 28, 0.16)); }
+.building-card .top { display: flex; justify-content: space-between; align-items: flex-start; }
+.building-card h2 { margin: 0; font-size: 24px; letter-spacing: -0.03em; }
+.building-card .code { margin-top: 4px; color: rgba(255, 255, 255, 0.7); font-size: 12px; }
+.building-card .status { background: rgba(255, 255, 255, 0.88); backdrop-filter: blur(8px); }
+.building-stats { display: grid; grid-template-columns: 1fr 1fr auto; gap: 13px; align-items: end; }
+.stat small { display: block; margin-bottom: 4px; color: rgba(255, 255, 255, 0.7); font-size: 11px; }
+.stat strong { font-size: 19px; }
+.ring-stat { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.ring-stat small { color: rgba(255, 255, 255, 0.72); font-size: 10px; white-space: nowrap; }
+.ring { --p: 50; --ring-color: #7ee1b7; position: relative; width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--ring-color) calc(var(--p) * 1%), rgba(255, 255, 255, 0.24) 0); }
+.ring.free { --ring-color: #7ee1b7; }
+.ring.medium { --ring-color: #f0aa4a; }
+.ring.busy { --ring-color: #e7766c; }
+.ring::after { content: ""; position: absolute; inset: 5px; border-radius: inherit; background: rgba(16, 51, 42, 0.9); }
+.ring b { position: relative; z-index: 1; font-size: 13px; }
+
+/* 教学楼页：楼层状态卡片 */
+.floor-card { box-shadow: 0 7px 20px rgba(18, 82, 58, 0.07); }
+.floor-card.free { border-color: #cfe8db; background: #eef8f3; }
+.floor-card.medium { border-color: #f1dfbd; background: #fff7e9; }
+.floor-card.busy { border-color: #efd3d0; background: #fdf0ef; }
+.floor-card.free h3 { color: var(--green); }
+.floor-card.medium h3 { color: #9b5b0d; }
+.floor-card.busy h3 { color: #a54139; }
+.floor-card h3 { margin: 0; font-size: 24px; letter-spacing: -0.02em; }
+.floor-card .numbers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 18px; }
+.metric small { display: block; color: var(--muted); font-size: 11px; }
+.metric strong { display: block; margin-top: 3px; font-size: 21px; }
+.floor-card .metric strong { font-size: 18px; }
+
+/* 教室详情页：状态卡与压缩时间轴 */
+body[data-page="classroom"] .page-title { margin-bottom: 12px; }
+.classroom-scroll { min-height: 0; flex: 1; padding: 0 3px 18px; margin: 0 -3px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+.estimate-note { margin: 0 0 12px; color: var(--muted); font-size: 12px; }
+.hero-status { padding: 20px; border-radius: 22px; background: linear-gradient(135deg, #0b7656, #115a76); box-shadow: var(--shadow); color: white; }
+.hero-status.busy-hero { background: linear-gradient(135deg, #9a493e, #713d52); }
+.hero-status.utility-hero { min-height: 132px; display: flex; align-items: center; background: linear-gradient(135deg, #53675f, #3e5c55); }
+.space-card-label { font-size: 30px; font-weight: 800; letter-spacing: -0.03em; }
+.hero-status .label { color: rgba(255, 255, 255, 0.72); font-size: 12px; }
+.hero-status h2 { margin: 5px 0 19px; font-size: 24px; }
+.hero-status .big { font-size: 38px; font-weight: 800; letter-spacing: -0.04em; }
+.hero-status .primary-seat small { display: block; margin-bottom: 5px; color: rgba(255, 255, 255, 0.72); font-size: 12px; }
+.hero-status .primary-seat strong { font-size: 52px; line-height: 1; letter-spacing: -0.05em; }
+.hero-status .primary-seat span { margin-left: 7px; color: rgba(255, 255, 255, 0.78); font-size: 15px; font-weight: 700; }
+.hero-status .seat-meta { display: flex; gap: 26px; margin-top: 17px; padding-top: 15px; border-top: 1px solid rgba(255, 255, 255, 0.2); }
+.hero-status .seat-meta div { display: flex; align-items: baseline; gap: 7px; }
+.hero-status .seat-meta small { color: rgba(255, 255, 255, 0.7); font-size: 11px; }
+.hero-status .seat-meta strong { font-size: 18px; }
+.next-event { margin-top: 13px; padding: 13px 14px; border-radius: 13px; background: rgba(255, 255, 255, 0.13); font-size: 13px; line-height: 1.5; }
+.next-event strong { font-size: 16px; }
+.schedule { margin-top: 14px; overflow: hidden; }
+.schedule-title { margin: 0; font-size: 19px; }
+.schedule-date { color: var(--muted); font-size: 12px; }
+.timeline { position: relative; height: 520px; margin-top: 20px; }
+.time-tick { position: absolute; left: 0; right: 0; display: flex; align-items: center; transform: translateY(-50%); color: #98a39d; font-size: 10px; }
+.time-tick span { width: 44px; flex: 0 0 44px; }
+.time-tick::after { content: ""; flex: 1; height: 1px; background: #edf1ef; }
+.event { position: absolute; left: 52px; right: 0; z-index: 2; min-height: 28px; padding: 7px 10px; overflow: hidden; border: 1px solid #cfe2d9; border-left: 3px solid var(--green); border-radius: 9px; background: #edf8f3; }
+.event time { display: block; color: var(--green); font-size: 10px; font-weight: 800; }
+.event h3 { margin: 3px 0 0; font-size: 13px; line-height: 1.25; }
+.event.past { opacity: 0.35; border-color: #dfe5e2; background: #f2f4f3; }
+.event.past time, .event.past h3 { color: #617068; }
+.event.future { border-color: #cbd9ee; border-left-color: var(--blue); background: #eef4fc; }
+.event.future time { color: var(--blue); }
+.event.future h3 { color: #163f76; }
+.event.active { border-color: #efc8c5; border-left-color: var(--red); background: #fff1ef; }
+.event.active time, .event.active h3 { color: #8f3932; }
+.now-line { position: absolute; left: 0; right: 0; z-index: 4; display: flex; align-items: center; gap: 7px; transform: translateY(-50%); color: var(--red); font-size: 10px; font-weight: 800; white-space: nowrap; pointer-events: none; }
+.now-line::after { content: ""; flex: 1; height: 2px; background: var(--red); box-shadow: 0 0 0 1px rgba(189, 71, 61, 0.06); }
