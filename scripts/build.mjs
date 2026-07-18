@@ -20,7 +20,6 @@ const outputConfigPath = path.join(
 
 const entryFiles = [
   "index.html",
-  "home.html",
   "building.html",
   "floor.html",
   "classroom.html",
