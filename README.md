@@ -6,7 +6,7 @@
 <p>
   <a href="https://upc-study-room-finder.vercel.app/"><strong>在线体验</strong></a>
   ·
-  <a href="./docs/javascript-guide.md">JavaScript 设计说明</a>
+  <a href="./docs/javascript-guide.md">前端架构说明</a>
   ·
   <a href="./docs/supabase-setup.md">数据库设计</a>
 </p>
