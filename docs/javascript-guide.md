@@ -1,151 +1,199 @@
-# JavaScript 从入口到页面的完整讲解
+# 前端架构与 JavaScript 设计
 
-下面按浏览器实际加载顺序解释。ES Module 会先解析 `import`，再执行入口模块，因此理解顺序是：
-配置和数据 → 工具 → API → 公共 UI → 页面模块 → `main.js`。
+本文档说明 UPC Study Room Finder 的前端模块划分、数据流、状态模型和关键交互实现。
+项目使用原生 JavaScript ES Modules，在不引入前端框架的前提下保持页面逻辑、领域计算
+和数据访问之间的清晰边界。
 
-## 1. `config/api-config.js`
+## 设计目标
 
-1. 文件注释说明该模块只负责数据源配置。
-2. `export const API_CONFIG` 创建并导出配置对象，其他模块通过 `import` 使用它。
-3. `dataSource: "mock"` 表示当前返回本地模拟数据；改为 `"supabase"` 后读取数据库。
-4. `mockDelay: 120` 为模拟请求增加 120ms 延迟，让加载效果更接近真实网络。
+- 使用稳定的数据接口同时支持 Supabase 与本地 Mock 数据。
+- 将空间性质、运行状态、日程状态和座位数据拆分建模，避免字段语义混淆。
+- 在多页面应用中保留自然的层级跳转和筛选状态。
+- 分离时钟更新、数据刷新与 DOM 渲染，减少无意义的整页重载。
+- 让页面控制器只组织交互，不直接依赖数据库字段和请求细节。
 
-## 2. `data/mock-data.js`
+## 整体架构
 
-1. `CAMPUS_IMAGES` 保存教学楼背景图片地址，不导出，避免页面直接依赖图片表。
-2. `BUILDING_SPECS` 用紧凑数组保存六栋楼的原始字段：编号、名称、简称、总教室、可自习教室、空闲率。
-3. `FLOOR_SPECS` 按教学楼编号保存楼层统计，数组字段依次为楼层、总教室、可自习教室、空闲率。
-4. `ROOM_SUFFIX_RANGES` 定义每栋楼房间号后两位的范围，例如西环为01～20、东环为21～40。
-5. `getRoomType` 按楼栋、楼层和后缀识别卫生间、实验室、值班室、播音室、英语机房和办公室。
-6. `getCapacity` 只为普通教室设置座位数，所有特殊空间容量均为0。
-7. `createMockSchedule` 为普通教室生成几组可用 `previewTime` 验证的模拟日程。
-8. `createMockRoom` 组合房间号、空间性质、自习策略、容量、空闲座位数和日程。
-9. `export const MOCK_DATA` 将紧凑数组转换为带字段名的对象。这样页面拿到的是
-   `building.name`，而不是难懂的 `building[1]`。
-10. `Object.fromEntries` 把每栋楼的楼层数组转换成以教学楼编号为键的对象。
-11. `createMockRooms(buildingId, floor)` 按真实房号范围生成指定楼层的全部空间。
+```mermaid
+flowchart LR
+  HTML["HTML 页面"] --> Main["main.js<br/>应用入口"]
+  Main --> Pages["pages/<br/>页面控制器"]
+  Pages --> API["campus-api.js<br/>统一数据接口"]
+  API --> Mock["mock-data.js<br/>本地数据"]
+  API --> Supabase["supabase-campus-api.js<br/>远程数据适配"]
+  Supabase --> REST["supabase-rest.js<br/>Data REST 请求"]
+  Pages --> Domain["utils/<br/>时间与状态计算"]
+  Pages --> UI["ui/<br/>公共界面能力"]
+```
 
-## 3. `utils/dom.js`
+浏览器加载 `assets/js/main.js` 后，根据 HTML 中的 `body[data-page]` 选择页面控制器。
+页面控制器只调用 `campusApi` 暴露的稳定方法，因此切换数据源不会改变页面代码。
 
-1. `$` 是 `querySelector` 的短封装，返回第一个匹配元素。
-2. `$$` 封装 `querySelectorAll`，并用展开运算符转换为数组。
-3. `showLoading` 将统一的加载提示写入指定容器。
-4. `bindBackButton` 找到所有 `.back` 按钮，为它们绑定点击跳转。
-5. 这些函数只处理 DOM，不包含教学楼或教室业务，所以可以跨页面复用。
+## 目录职责
 
-## 4. `utils/time.js`
+| 目录或模块 | 职责 |
+| --- | --- |
+| `config/` | 数据源、Supabase URL 和公开密钥配置 |
+| `data/` | 本地演示数据及模拟教室、日程生成 |
+| `services/` | Data REST 封装、字段转换和数据源适配 |
+| `pages/` | 页面初始化、事件绑定和局部渲染 |
+| `utils/` | DOM、时间、状态等无页面依赖的公共逻辑 |
+| `ui/` | 时钟、状态标签等跨页面界面能力 |
+| `main.js` | 应用启动、页面分发和统一错误边界 |
 
-1. `toMinutes("10:30")` 拆分小时和分钟，返回 `630`，便于比较日程先后。
-2. `parsePreviewTime` 使用正则校验 URL 中的 `previewTime`，非法值返回 `null`。
-3. `getCurrentMinutes` 优先使用演示时间，否则读取设备当前小时和分钟。
-4. `timelinePercent` 先把分钟限制在 0–1440，防止异常值跑出时间轴。
-5. 00:00–08:00 用 `minute / 3` 压缩；08:00–22:00 按原密度累加；22:00 后再次除以 3。
-6. 最后除以总权重 1040 并乘 100，得到 CSS `top` 可用的百分比。
-7. `dateFormatter` 和 `timeFormatter` 统一中文日期与 24 小时时间格式。
+## 应用启动
 
-## 5. `utils/room-status.js`
+`main.js` 是所有页面共享的唯一入口，启动过程如下：
 
-1. 它导入时间工具，因为教室当前状态必须结合日程和当前分钟计算。
-2. `getVacancyStatus` 把教学楼/楼层空闲率分成空闲、中等、拥挤三档。
-3. `getAvailabilityStatus` 只把 `free/busy/closed` 状态转换为中文和 CSS 类名。
-4. `getRoomTypeLabel` 单独解释普通教室、实验室、播音室、语音教室等空间性质。
-5. `isFreeEvent` 识别“空闲时段”，避免把它当成课程画到时间轴上。
-6. `deriveLiveRoom` 是核心业务函数：禁止自习或临时关闭的空间先计算为 `closed`。
-7. 其余教室只保留今天 23:59 前开始的日程。
-8. `currentEvent` 查找当前时间是否落在某个非空闲事项中。
-9. 如果命中，返回新对象并把教室设为 `busy`，同时记录结束时间和活动名。
-10. 如果未命中，继续查找下一条真实事项，将教室设为 `free`。
-11. 没有后续事项时，`freeUntil` 统一设为 `23:59`，不会跨到明天。
-12. `getSeatRatio` 计算空闲座位数除以总座位数，再返回百分比和语义色。
+1. 解析 URL 中的楼栋、楼层、教室号及演示时间参数。
+2. 启动公共日期与时钟显示。
+3. 读取 `body[data-page]`，匹配对应页面初始化函数。
+4. 执行页面初始化，并由统一错误边界处理未捕获异常。
 
-## 6. `services/supabase-rest.js`
+这种入口设计避免每个 HTML 页面维护不同的脚本依赖，同时保留多页面应用简单、可直接
+部署为静态站点的特点。
 
-1. 校验 Project URL 和公开 publishable/anon key 是否已经填写。
-2. `selectRows` 把表名、字段、过滤器和排序转换为 Supabase Data REST 请求。
-3. 公开 key 只放在 `apikey` 头中，写权限仍由数据库 RLS 控制。
-4. 请求失败时保留 Supabase 状态码和错误详情，便于联调。
+## 数据访问层
 
-## 7. `services/supabase-campus-api.js`
+### 统一接口
 
-1. 查询教学楼、楼层、`room_live_status` 和当天 `schedule_events`。
-2. 根据实时状态和人数计算楼栋、楼层空闲率。
-3. 将数据库 snake_case 字段转换为页面使用的 camelCase 字段。
-4. 所有课表时间使用 `Asia/Shanghai` 格式化。
+`services/campus-api.js` 是页面访问数据的唯一入口，对外提供以下能力：
 
-## 8. `services/campus-api.js`
+- 获取教学楼列表及聚合状态。
+- 获取单栋教学楼信息。
+- 获取楼层列表及聚合状态。
+- 获取指定楼层的全部空间。
+- 获取单个教室及其今日日程。
 
-1. 根据 `API_CONFIG.dataSource` 选择本地模拟适配器或 Supabase 适配器。
-2. `campusApi` 仍导出五个稳定方法，页面无需了解当前数据来源。
+`config/api-config.js` 中的 `dataSource` 决定使用 Mock 适配器还是 Supabase 适配器。
+两种实现返回相同的页面模型，页面控制器不需要包含数据源判断。
 
-## 9. `ui/common-ui.js`
+### Supabase 适配
 
-1. `startClock` 定义内部 `update` 函数。
-2. 每次更新会寻找所有 `[data-date]` 和 `[data-time]` 元素并写入格式化结果。
-3. 演示模式下时间固定，日期仍显示今天。
-4. 首次立即执行一次，随后每 30 秒刷新。
-5. `createVacancyBadge` 调用状态工具，返回页面共用的状态标签 HTML。
+`services/supabase-rest.js` 负责：
 
-## 10. `pages/home-page.js`
+- 校验 Project URL 与 publishable key。
+- 生成 Supabase Data REST 查询。
+- 统一处理过滤、排序和错误响应。
 
-1. 导入 API、DOM 工具和状态标签组件。
-2. `initHomePage` 找到教学楼列表并先显示加载状态。
-3. `await campusApi.getBuildings()` 获取六栋楼。
-4. `map` 把每栋楼转换为可点击卡片，`join("")` 合并为一次 DOM 更新。
-5. 卡片链接携带 `building` 查询参数，后续页面据此读取目标教学楼。
-6. CSS 自定义变量 `--p` 把空闲率传给环形进度条。
+`services/supabase-campus-api.js` 负责：
 
-## 11. `pages/building-page.js`
+- 组合教学楼、楼层、教室、实时人数和日程数据。
+- 将数据库的 `snake_case` 字段转换为前端使用的 `camelCase`。
+- 根据最新座位数据计算楼栋与楼层聚合指标。
+- 以 `Asia/Shanghai` 解释学校课表时间。
 
-1. 从 URL 读取 `building`，缺失时默认南教楼。
-2. 返回按钮指向标准首页 `index.html`。
-3. `Promise.all` 并行请求教学楼基本信息和楼层列表，减少等待时间。
-4. 设置楼名、简称和总教室数。
-5. 遍历楼层，根据空闲率给卡片、状态标签和进度条使用相同语义色。
-6. 每张楼层卡片把教学楼编号和楼层写入下一级链接。
+公开密钥仅用于识别 Supabase 项目；可读取的数据范围由数据库 RLS 策略决定。
 
-## 12. `pages/floor-page.js`
+## 教室领域模型
 
-1. `setupTimePicker` 读取当前小时和分钟，生成 24 个小时选项。
-2. 早于当前时间的小时被禁用，默认选择 23 时。
-3. 分钟选项包括常用的五分钟步长、59 分和当前分钟。
-4. 当选择当前小时，早于当前分钟的选项被禁用。
-5. `createRoomCard` 集中负责卡片 HTML，避免筛选函数同时处理复杂模板。
-6. `initFloorPage` 读取教学楼和楼层参数，并行获取楼名和教室列表。
-7. 每个原始教室经过 `deriveLiveRoom`，得到符合当前时间的实时状态。
-8. `activeFilter` 默认是 `free`，因此默认展示当前空闲教室。
-9. `renderRooms` 依次处理标签、搜索词、下拉教室号和计划结束时间。
-10. 当前空闲教室还必须满足 `freeUntil >= untilTime`，保证自习期间不会被课程打断。
-11. 搜索有内容但空闲结果为 0 时，自动切回全部教室，确保实验室等记录仍能被找到。
-12. 标签点击会清空搜索框和下拉框；搜索和下拉互相清空，避免隐藏条件叠加。
-13. 所有监听器最后都调用 `renderRooms`，形成单一渲染入口。
+空间用途与实时可用状态是两组独立概念。
 
-## 13. `pages/classroom-page.js`
+| 字段 | 示例 | 含义 |
+| --- | --- | --- |
+| `roomType` | `standard`、`laboratory`、`restroom` | 空间的固定用途 |
+| `studyPolicy` | `allowed`、`restricted`、`forbidden` | 是否允许作为自习空间 |
+| `operationalStatus` | `open`、`closed`、`maintenance` | 当前运行状态 |
+| `availabilityStatus` | `free`、`busy`、`closed` | 结合策略、运行状态和日程得到的实时结果 |
 
-1. `createTimelineTicks` 创建 00:00、04:00……23:59 七条刻度，并使用同一个压缩比例。
-2. `createTimelineEvents` 先去掉空闲事项，再按开始时间排序。
-3. 每个事项根据当前分钟分为 `past`、`future` 或 `active`。
-4. 事件的 `top` 和 `height` 都通过 `timelinePercent` 计算，因此和当前时间红线严格对齐。
-5. `initClassroomPage` 读取教学楼、楼层、教室号，并构造保留演示时间的返回链接。
-6. 教学楼和教室数据并行请求；找不到教室时提前返回错误提示。
-7. 普通空闲教室显示总座位、剩余座位、空闲率和下一活动。
-8. 使用中的教室只显示活动与结束时间，不显示座位估算提示。
-9. 实验室或播音室隐藏整个日程面板并提前结束函数。
-10. 普通教室生成刻度、课程事件和红色当前时间线，一次写入时间轴。
+`utils/room-status.js` 中的 `deriveLiveRoom` 按以下优先级计算展示状态：
 
-## 14. `main.js`
+1. 禁止自习或未开放的空间为 `closed`。
+2. 当前时间落在课程、会议或活动内时为 `busy`。
+3. 其余允许自习的普通教室为 `free`。
 
-1. 顶部导入四个页面初始化函数、公共时钟、DOM 工具和演示时间校验。
-2. `URLSearchParams` 统一解析当前地址参数。
-3. `document.body.dataset.page` 读取 HTML 上的页面标识。
-4. `pageInitializers` 是“页面名 → 初始化函数”的映射表。
-5. `startClock(previewTime)` 在任何页面业务开始前启动公共时间显示。
-6. 根据 `pageName` 找到当前页面入口，避免每个 HTML 引用一组不同脚本。
-7. 初始化失败时，`catch` 记录技术错误，并给用户显示统一的友好提示。
+空闲教室继续查找当天下一项活动；没有后续安排时，可用截止时间固定为 `23:59`，
+不会把第二天的课程错误地计入今日结果。
 
-## 为什么这样拆分
+### 空闲率
 
-- 页面模块只负责页面交互，不负责请求细节。
-- 服务层只负责取数据，不负责判断教室是否正在上课。
-- 业务工具是纯函数，更容易单独测试。
-- `main.js` 很薄，只承担应用启动和错误边界。
-- 新增页面时只需增加一个 `pages/xxx-page.js`，再在映射表注册。
+单个教室的空闲率为：
+
+```text
+空闲座位数 ÷ 总座位数 × 100%
+```
+
+教学楼与楼层的总体空闲率按当前可自习教室汇总：
+
+```text
+所有当前空闲教室的空闲座位数之和 ÷ 对应教室总座位数之和
+```
+
+比例进一步映射为“空闲 / 中等 / 拥挤”语义色，用于标签、数字和环形进度条。
+
+## 页面控制器
+
+### 首页
+
+`pages/home-page.js` 获取教学楼聚合数据，生成六张教学楼卡片。卡片使用
+`building` 查询参数进入教学楼页面，并通过 CSS 自定义属性传递环形进度比例。
+
+### 教学楼页
+
+`pages/building-page.js` 并行读取教学楼信息和楼层数据。楼层卡片使用相同的状态规则
+控制背景淡色、标签和进度条，并携带 `building`、`floor` 参数进入楼层页。
+
+### 楼层页
+
+`pages/floor-page.js` 管理教室列表和筛选状态，支持：
+
+- “全部教室”和“当前空闲”标签。
+- 计划自习结束时间筛选。
+- 教室号搜索和下拉选择。
+- 从教室详情返回后恢复筛选条件。
+
+所有筛选条件最终进入同一个 `renderRooms` 渲染入口。搜索框、下拉框和标签之间的
+互斥规则在渲染前统一处理，避免多个隐藏条件叠加产生不可解释的空结果。
+
+### 教室详情页
+
+`pages/classroom-page.js` 展示当前状态、剩余座位、总座位、空闲率和今日时间轴。
+特殊空间只显示与其用途匹配的简化信息，不生成无意义的课程时间轴。
+
+时间轴将 `08:00–22:00` 保持较高显示密度，同时压缩通常无课程的
+`00:00–08:00` 和 `22:00–24:00`。课程区块、时间刻度和当前时间线使用同一套
+位置函数，因此当前时间落在活动内时会与活动区块保持正确的时间关系。
+
+## 时间处理
+
+`utils/time.js` 集中处理时间转换与展示：
+
+- 将 `HH:mm` 转换为分钟数，避免字符串比较。
+- 校验 URL 中的 `previewTime`，用于在任意时段验证界面。
+- 生成中文日期和 24 小时时间。
+- 将全天分钟数映射为压缩时间轴百分比。
+
+演示时间只改变状态计算使用的时间点，不改变实际日期数据。生产模式默认使用当前时间，
+课表的时区语义统一为 `Asia/Shanghai`。
+
+## 实时刷新
+
+实时体验由两条独立更新链路组成：
+
+- 页面时钟定期更新，不触发数据请求。
+- 教学楼、楼层和教室数据按整分钟重新读取并局部渲染。
+
+刷新逻辑会为数据库 Cron 写入预留短暂延迟；页面进入后台后暂停无效请求，恢复可见时
+立即补充刷新。请求失败时保留上一次成功数据，避免短暂网络波动清空当前页面。
+
+## URL 与导航状态
+
+多页面跳转使用查询参数传递必要上下文：
+
+```text
+building、floor、room、filter、search、selectedRoom、until、previewTime
+```
+
+教室详情页的返回链接携带楼层筛选状态，因此用户查看教室后能够回到原列表位置和筛选
+条件。从教学楼进入新的楼层时则使用默认的“当前空闲”状态。
+
+## 错误处理与扩展
+
+- 页面容器在请求开始时显示统一加载状态。
+- 服务层保留 Supabase HTTP 状态码与错误信息，便于定位 RLS 或字段问题。
+- 应用入口捕获页面初始化异常并展示统一提示。
+- 新页面只需增加页面控制器并在 `main.js` 的页面映射中注册。
+- 新数据源只需实现 `campusApi` 的现有方法，不需要修改 UI 模块。
+
+后续可为 `room-status.js` 和 `time.js` 增加单元测试，并使用端到端测试覆盖筛选状态恢复、
+时间边界和分钟刷新等关键路径。

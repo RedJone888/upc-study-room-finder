@@ -1,36 +1,87 @@
-# Supabase 建库与接入步骤
+# 数据库架构与 Supabase 设计
 
-## 你不需要提供什么
+本文档描述 UPC Study Room Finder 的数据模型、实时状态计算、访问控制、演示数据策略和
+数据生命周期。数据库使用 Supabase PostgreSQL；浏览器通过 Data REST API 只读访问
+页面所需数据。
 
-- 不需要提供 Supabase 账号密码。
-- 不要发送 `service_role` key、数据库密码或个人访问令牌。
-- 后续连接网页只需要 Project URL 和公开的 `anon` key。
+## 设计目标
 
-## 1. 创建项目
+- 分离校园元信息、课表、最新人数和历史人数，控制查询成本。
+- 将空间用途、自习策略、运行状态和实时状态作为独立维度。
+- 为浏览器提供最小化只读权限，不在前端暴露高权限凭据。
+- 保证首页、楼层和教室详情使用一致的状态及统计口径。
+- 同时支持作品集演示数据和未来真实数据源接入。
 
-1. 登录 Supabase Dashboard。
-2. 选择 **New project**。
-3. 项目名称可使用 `upc-study-room`。
-4. Region 选择离主要用户最近、实际访问测试最快的区域。
-5. 保存数据库密码，但不要放进前端代码。
+## 逻辑模型
 
-## 2. 建表并生成校园数据
+```mermaid
+erDiagram
+  SCHOOLS ||--o{ BUILDINGS : contains
+  BUILDINGS ||--o{ FLOORS : contains
+  FLOORS ||--o{ ROOMS : contains
+  ROOMS ||--o{ SCHEDULE_EVENTS : schedules
+  ROOMS ||--o| OCCUPANCY_LATEST : latest
+  ROOMS ||--o{ OCCUPANCY_SAMPLES : history
+```
 
-打开 **SQL Editor**，按顺序执行：
+### 核心表
 
-1. `supabase/migrations/202607160001_initial_schema.sql`
-2. 单独执行 `supabase/migrations/202607170002_room_space_types.sql`
-3. 等第2步成功提交后，再单独执行 `supabase/seed-campus-data.sql`
+| 表 | 用途 | 数据特征 |
+| --- | --- | --- |
+| `schools` | 学校名称、简称、Logo 路径和时区 | 低频更新 |
+| `buildings` | 教学楼名称、简称、图片键和排序 | 低频更新 |
+| `floors` | 楼层编号与展示名称 | 固定元信息 |
+| `rooms` | 房间号、空间类型、容量和开放策略 | 固定或低频更新 |
+| `schedule_events` | 课程、会议、预约、活动和考试 | 按时间范围查询 |
+| `occupancy_latest` | 每间教室最新人数 | 每个教室最多一行 |
+| `occupancy_samples` | 历史人数采样 | 时序数据，定期清理 |
 
-第一份创建学校、教学楼、楼层、教室、课表、最新人数、历史人数表以及 RLS。
-第二份增加卫生间、值班室、办公室等空间类型和统计视图。第三份按实际编号规则生成
-6栋楼、36个楼层和588个空间。
+所有业务时间使用 `timestamptz` 保存。学校记录的 `timezone` 为 `Asia/Shanghai`，
+保证数据库存储使用 UTC 的同时，页面可以按青岛当地时间解释课表。
 
-新增 PostgreSQL enum 值必须先提交后才能使用，所以不要把第2、3步粘贴为同一次执行。
-如果已经执行过初始结构和旧的 `seed.sql`，不要重跑初始结构，直接从第2步继续即可；
-完整种子脚本会安全更新原有楼名。
+## 空间与状态模型
 
-执行完成后的汇总应为：
+### 空间类型
+
+`room_type` 描述空间的固定用途，包括：
+
+```text
+standard、laboratory、broadcast_studio、language_lab、
+computer_lab、lecture_hall、restroom、duty_room、office、other
+```
+
+### 自习与运行状态
+
+- `study_policy`：`allowed / restricted / forbidden`
+- `operational_status`：`open / closed / maintenance`
+- `counts_as_classroom`：控制该空间是否进入“总教室数”统计
+
+这些字段解决不同维度的业务问题。例如实验室可以计入教学空间，但不允许自习；卫生间、
+办公室和值班室既不允许自习，也不计入教室数量。
+
+### 实时可用状态
+
+`room_live_status` 视图按以下优先级生成 `availability_status`：
+
+1. 禁止自习或未开放：`closed`
+2. 当前存在课程、会议或活动：`busy`
+3. 其他允许自习的教室：`free`
+
+只有状态为 `free` 且人数数据在最近五分钟内更新时，视图才返回 `free_seats`。过期数据
+返回 `null`，避免把旧人数误认为实时结果。
+
+## 统计口径
+
+`building_room_summary` 和 `floor_room_summary` 提供不依赖实时人数的基础统计。
+
+| 指标 | 定义 |
+| --- | --- |
+| `total_spaces` | 全部物理空间，包括卫生间、办公室和值班室 |
+| `total_classrooms` | `counts_as_classroom = true` 的教学空间 |
+| `study_room_count` | 允许自习且当前开放的教室 |
+| `total_study_seats` | 允许自习教室的总座位数 |
+
+种子数据生成六栋教学楼、36 个楼层和 588 个物理空间：
 
 | 教学楼 | 空间数 | 教室数 | 可自习教室 | 自习座位 |
 | --- | ---: | ---: | ---: | ---: |
@@ -41,160 +92,152 @@
 | 讲堂群西环 | 120 | 110 | 110 | 14080 |
 | 讲堂群东环 | 120 | 110 | 110 | 14080 |
 
-统计口径：
+特殊空间容量统一为 0，不进入自习座位统计。
 
-- `total_spaces`：包括卫生间、办公室和值班室在内的全部物理空间。
-- `total_classrooms`：不含卫生间、办公室和值班室，但含实验室、播音室和英语机房。
-- `study_rooms`：当前策略允许自习的普通教室。
-- 特殊空间容量为0，不进入座位总数。
+## 课表模型
 
-## 3. 图片存储（可选）
+`schedule_events` 通过 `room_id` 关联教室，并保存：
 
-目前 Logo 和六张图片已经放在网站本地资源中，运行速度更直接，不必立刻配置 Storage。
+- 标题和活动类型。
+- `starts_at` 与 `ends_at`。
+- 可选的外部来源标识 `source_reference`。
 
-如果以后希望管理员在线换图：
+活动类型包括课程、会议、预约、社团活动和考试。数据库约束保证结束时间晚于开始时间，
+`schedule_events_room_time_idx` 支持按教室和时间范围查询。
 
-1. 在 SQL Editor 执行 `supabase/storage.sql`。
-2. 在 Storage 的 `campus-assets` Bucket 中创建 `brand/` 和 `buildings/`。
-3. 上传对应 WebP 文件。
-4. 数据库的 `logo_path`、`image_key` 只保存对象路径，不保存图片二进制。
+项目附带的 `seed-schedule-events.sql` 提供 2026 年 7 月至 2027 年 2 月的演示日程。
+脚本只替换 `source_reference` 以 `seed-2026-27:` 开头的记录，不会删除未来导入的
+真实数据。
 
-## 4. 获取网页连接信息
+## 人数数据
 
-在 **Project Settings → API** 找到：
+### 最新数据
 
-- Project URL
-- `anon` / publishable key
+`occupancy_latest` 以 `room_id` 为主键，每间教室始终只有一条最新记录。前端页面只读取
+这张小表，从而避免在历史时序表中为每次刷新执行聚合查询。
 
-编辑已经准备好的 `assets/js/config/supabase-config.js`，填入这两个公开值：
+字段包括：
 
-```js
-export const SUPABASE_CONFIG = {
-  url: "https://你的项目编号.supabase.co",
-  publishableKey: "sb_publishable_...或旧版anon key",
-  assetBucket: "campus-assets",
-};
-```
+- 观测时间 `observed_at`
+- 当前人数 `people_count`
+- 置信度 `confidence`
+- 数据来源 `sensor / manual / estimate`
 
-然后把 `assets/js/config/api-config.js` 中的 `dataSource` 从 `mock` 改为
-`supabase`。不要填写 secret key、`service_role` key 或数据库密码。
+数据库约束保证人数不小于 0；实时视图使用
+`greatest(capacity - people_count, 0)` 防止空闲座位出现负数。
 
-## 5. 导入课表
+### 历史数据
 
-基础教室已经由种子脚本生成。要导入项目附带的 2026-07 至 2027-02
-模拟课表，在 SQL Editor 单独执行：
+`occupancy_samples` 使用 `(room_id, observed_at)` 作为复合主键，用于趋势分析而非普通
+页面查询。项目按 15 分钟保存一次演示快照，并通过 `pg_cron` 删除 30 天以前的记录，
+在演示完整性和存储成本之间保持平衡。
 
-```text
-supabase/seed-schedule-events.sql
-```
+未来接入真实设备后，可根据分析需求保留 30～90 天原始数据，并将长期数据聚合为
+5 分钟或小时级记录。
 
-脚本可重复执行，只会替换 `source_reference` 以 `seed-2026-27:` 开头的模拟日程，
-不会删除以后导入的真实课表。它按学校2026—2027学年校历安排秋季教学周和寒假，
-但每堂课时间采用项目指定的1小时50分钟时段。
+## 演示人数模拟
 
-以后导入真实课表时可准备 CSV：
-
-```text
-schedule_events.csv
-room_number,title,event_type,starts_at,ends_at,source_reference
-```
-
-课表时间需要包含日期和时区，例如：
-
-```text
-2026-09-01T08:00:00+08:00
-```
-
-## 6. 每分钟人数如何写入
-
-当前项目提供了一个纯数据库演示模拟器，不需要摄像头或后端。先确认已经启用
-`pg_cron`，然后在 SQL Editor 单独执行：
-
-```text
-supabase/migrations/202607170004_demo_occupancy_simulator.sql
-```
-
+项目提供纯数据库模拟器，用于在没有摄像头、门禁或传感器的情况下演示实时功能。
 模拟器只处理同时满足以下条件的教室：
 
-- `study_policy = allowed`
-- `operational_status = open`
-- 当前没有课程、会议、预约或其他活动
-- 容量大于0且教室处于启用状态
+- 允许自习。
+- 运行状态为开放。
+- 当前没有课程、会议或预约。
+- 容量大于 0 且教室记录有效。
 
-它每分钟平滑更新 `occupancy_latest`：单分钟最多增减教室容量的2.5%，且不超过5人；
-人数始终限制在0至教室容量之间。一天中不同时段使用不同的目标人数范围，夜间较少，
-白天和晚间自习时段较多。
+人数每分钟平滑变化，单次变化不超过容量的 2.5% 且最多 5 人，并始终限制在
+`0–capacity`。季节版本根据学期工作日、周末、寒暑假和一天中的时段设置不同目标区间，
+避免暑假或深夜仍出现不合理的高占用率。
 
-如果已经执行过初版模拟器，再执行下面的升级脚本：
+该模拟器只用于项目展示。真实人数应由可信后端写入：
 
 ```text
-supabase/migrations/202607170005_seasonal_demo_occupancy.sql
+传感器或人数识别服务
+        ↓
+Edge Function / 后端 API
+        ↓
+occupancy_latest + occupancy_samples
 ```
 
-升级版会区分学期工作日、周末和寒暑假。暑假下午的目标占用率为4%～15%，120座教室
-通常约5～18人；非假期周末为10%～28%，学期工作日下午为22%～45%。执行脚本时会
-立即重平衡一次当前人数，之后仍保持每分钟最多变化5人的平滑更新。
+浏览器公开密钥不承担任何人数写入职责。
 
-页面只需要读取 `occupancy_latest`。如果给545间教室每天每分钟都保存历史，30天最坏
-会产生约2354万行，因此 `occupancy_samples` 只每15分钟保存一次快照，仍由30天清理
-任务定期删除。
+## 访问控制
 
-查看最近更新：
+所有公开业务表均启用 Row Level Security（RLS）。
 
-```sql
-select
-  r.room_number,
-  latest.observed_at at time zone 'Asia/Shanghai' as observed_at_cn,
-  latest.people_count,
-  r.capacity,
-  latest.confidence
-from public.occupancy_latest latest
-join public.rooms r on r.id = latest.room_id
-order by latest.observed_at desc, r.room_number
-limit 20;
+- `anon` 和 `authenticated` 角色只能读取页面所需的学校、教学楼、楼层、教室、课表和
+  最新人数。
+- 教学楼与教室读取策略仅返回启用记录。
+- `occupancy_samples` 不提供匿名读取策略。
+- 浏览器没有新增、修改或删除业务数据的权限。
+- `service_role`、数据库密码和 secret key 不进入前端代码、Git 仓库或 Vercel 产物。
+
+前端使用 publishable key 访问 Data REST API。该密钥可以公开，但它只能执行 RLS
+策略允许的操作；真正的安全边界由数据库授权与行级策略共同构成。
+
+## 图片资源
+
+当前 Logo、favicon 和教学楼图片作为版本化静态资源随前端发布，避免为固定图片增加
+数据库查询和 Storage 网络跳转。数据库只保留 `logo_path`、`image_key` 等资源标识，
+不存储图片二进制。
+
+如需后台在线换图，可以执行 `supabase/storage.sql` 创建 `campus-assets` Bucket，
+并使用 `brand/` 与 `buildings/` 目录管理对象。固定资源继续随前端部署即可。
+
+## 迁移与种子数据
+
+数据库文件按职责分为 Schema Migration 和 Seed：
+
+```text
+supabase/
+├── migrations/
+│   ├── 202607160001_initial_schema.sql
+│   ├── 202607170002_room_space_types.sql
+│   ├── 202607170003_occupancy_retention.sql
+│   ├── 202607170004_demo_occupancy_simulator.sql
+│   └── 202607170005_seasonal_demo_occupancy.sql
+├── seed-campus-data.sql
+├── seed-schedule-events.sql
+└── storage.sql
 ```
 
-停止演示任务：
+全新项目的执行顺序：
+
+1. `202607160001_initial_schema.sql`
+2. `202607170002_room_space_types.sql`
+3. `seed-campus-data.sql`
+4. `seed-schedule-events.sql`
+5. 启用 `pg_cron`
+6. `202607170003_occupancy_retention.sql`
+7. `202607170004_demo_occupancy_simulator.sql`
+8. `202607170005_seasonal_demo_occupancy.sql`
+
+`room_space_types` 迁移新增 PostgreSQL enum 值，需要与使用这些值的种子脚本分开提交。
+已经初始化的数据库应继续按迁移编号增量执行，不重复运行初始结构。
+
+## 定时任务与保留策略
+
+`pg_cron` 承担两类演示任务：
+
+- 每分钟刷新符合条件教室的最新人数。
+- 每天北京时间 03:15 清理 30 天以前的历史采样。
+
+Supabase 将 `pg_cron` 安装在 `pg_catalog` 属于 PostgreSQL 扩展的正常配置，不会因此
+向匿名用户开放写权限。
+
+演示人数任务可通过以下 SQL 停止：
 
 ```sql
 select cron.unschedule('demo-occupancy-every-minute');
 ```
 
-以后接入真实设备时，再改为以下流程。摄像头、传感器或人数识别程序不应该直接使用
-网页的 anon key 写数据库：
+## 前端读取边界
 
-```text
-人数设备 → Edge Function / 后端 API → occupancy_latest + occupancy_samples
-```
+前端通过以下模块读取数据：
 
-每次上报执行两个动作：
+- `supabase-rest.js`：公共配置校验和只读 Data REST 请求。
+- `supabase-campus-api.js`：组合楼栋、楼层、实时状态和今日日程，并转换为页面模型。
+- `campus-api.js`：在 Supabase 与 Mock 数据之间提供稳定接口。
 
-1. Upsert `occupancy_latest`，覆盖该教室最新人数。
-2. Insert `occupancy_samples`，保存历史采样。
-
-原始分钟数据建议只保留30～90天，长期数据聚合成5分钟或每小时记录。
-
-## 7. 开启30天历史数据清理
-
-在当前项目的 **Integrations → Cron** 中启用 `pg_cron`；也可以从
-**Database → Extensions** 找到它。Dashboard 提示把扩展安装到 `pg_catalog`
-属于正常情况：`pg_catalog` 是 PostgreSQL 已存在的系统目录 schema，不是另一个
-需要开放给网站的扩展，也不会因此给匿名网页增加写权限。
-
-扩展启用成功后执行：
-
-```text
-supabase/migrations/202607170003_occupancy_retention.sql
-```
-
-脚本每天北京时间03:15删除30天以前的 `occupancy_samples` 分钟记录。
-`occupancy_latest` 每间教室只保留最新一条，不需要定期清理。
-
-## 8. 前端数据读取
-
-前端已经提供 `supabase-rest.js` 和 `supabase-campus-api.js`：
-
-- `supabase-rest.js` 只负责公共配置校验和只读 Data REST 请求。
-- `supabase-campus-api.js` 查询教学楼、楼层、实时状态与今日日程，并转换成页面字段。
-- 首页和楼层空闲率在浏览器端根据最新人数计算。
-- 连接失败时页面直接显示 Supabase 状态码和错误信息，方便检查 RLS 或字段问题。
+生产构建只注入 `SUPABASE_URL` 和 `SUPABASE_PUBLISHABLE_KEY`。任何需要高权限写入、
+批量导入或设备上报的能力都应位于 Edge Function、服务端任务或受控管理工具中。
