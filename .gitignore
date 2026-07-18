@@ -4,7 +4,6 @@ assets/js/config/supabase-config.js
 # 本地环境变量与部署产物。
 .env
 .env.*
-!.env.example
 dist/
 node_modules/
 .vercel/
